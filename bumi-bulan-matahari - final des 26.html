@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bumi, Bulan, dan Matahari – posisi saat ini</title>
+<style>
+:root{--ink:#070b16;--panel:#0f1626ee;--line:#26324d;--tx:#e8ecf5;--dim:#8d9ab8;--sun:#ffb43a;--moon:#d9d4b0;--earth:#3bb7c4;--home:#ff4d6d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--ink);color:var(--tx);font:14px/1.45 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+canvas{display:block;touch-action:none}
+#ui{position:fixed;left:12px;top:12px;width:min(330px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+h1{font-size:17px;margin:0 0 4px;font-weight:600}
+summary{cursor:pointer;color:var(--dim);margin-bottom:6px}
+#clock{color:var(--dim);font-variant-numeric:tabular-nums;margin-bottom:8px}
+.row{display:flex;gap:6px;margin:6px 0}
+button{flex:1;background:#18223a;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px 4px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--sun)}button.on{background:var(--sun);color:#1a1200;border-color:var(--sun)}
+button:focus-visible{outline:2px solid var(--earth);outline-offset:1px}
+#home{width:100%;flex:none;border-color:var(--home);margin-bottom:6px}
+h2{font-size:13px;margin:12px 0 4px;font-weight:600;padding-left:8px;border-left:3px solid var(--c)}
+dl{display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin:0;font-variant-numeric:tabular-nums}
+dt{color:var(--dim)}dd{margin:0;text-align:right}
+.note{color:var(--dim);font-size:12px;margin:10px 0 0}
+</style></head><body>
+<div id="ui"><h1>Bumi, Bulan, dan Matahari</h1>
+<details open><summary>Panel data</summary>
+<div id="clock"></div>
+<div class="row"><button id="mA" class="on">Bumi–Bulan</button><button id="mB">Matahari–Bumi</button></div>
+<div class="row"><button data-h="-24">−1 hari</button><button data-h="-1">−1 jam</button><button data-h="0">Sekarang</button><button data-h="1">+1 jam</button><button data-h="24">+1 hari</button></div>
+<button id="home">Pusatkan ke rumah saya</button>
+<div id="info"></div>
+<p class="note">Posisi dihitung ulang dari waktu perangkat dan diperbarui setiap jam (garis orbit) serta terus-menerus (rotasi dan posisi benda). Ukuran dan jarak diperbesar agar terlihat; sudut dan arah sesuai perhitungan. Seret untuk memutar, gulir atau cubit untuk zoom. Garis emas: orbit Bulan 27,3 hari ke depan. Garis hijau: orbit Bumi 1 tahun ke depan. Kisi biru: bidang ekliptika. Garis biru muda: sumbu Bumi.</p>
+</details></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+if(typeof THREE==='undefined'){document.getElementById('info').textContent='Three.js gagal dimuat. Hubungkan ke internet lalu muat ulang halaman.'}
+else(function(){
+const R=Math.PI/180,HOME={lat:-6.922133,lon:109.764494},ER=1.6;
+let offset=0,mode='A',lastHr=-1;
+const $=id=>document.getElementById(id),nrm=a=>((a%360)+360)%360,clamp=v=>Math.min(300,Math.max(4,v));
+const f=(x,n=2)=>x.toLocaleString('id-ID',{minimumFractionDigits:n,maximumFractionDigits:n});
+if(innerWidth<700)document.querySelector('details').open=false;
+
+/* ---------- astronomi ---------- */
+const jdOf=ms=>ms/864e5+2440587.5;
+function sunLon(jd){const d=jd-2451545,g=(357.528+.9856003*d)*R;return{lon:nrm(280.46+.9856474*d+1.915*Math.sin(g)+.02*Math.sin(2*g)),rAU:1.00014-.01671*Math.cos(g)-.00014*Math.cos(2*g)}}
+function moonEcl(jd){const d=jd-2451543.5,N=nrm(125.1228-.0529538083*d),w=nrm(318.0634+.1643573223*d),M=nrm(115.3654+13.0649929509*d),Ms=nrm(356.047+.9856002585*d),ws=282.9404+4.70935e-5*d;
+const Mm=M*R,e=.0549,Nr=N*R,i=5.1454*R;let E=Mm+e*Math.sin(Mm)*(1+e*Math.cos(Mm));E-=(E-e*Math.sin(E)-Mm)/(1-e*Math.cos(E));
+const xv=60.2666*(Math.cos(E)-e),yv=60.2666*Math.sqrt(1-e*e)*Math.sin(E),u=Math.atan2(yv,xv)+w*R;
+let lon=Math.atan2(Math.sin(Nr)*Math.cos(u)+Math.cos(Nr)*Math.sin(u)*Math.cos(i),Math.cos(Nr)*Math.cos(u)-Math.sin(Nr)*Math.sin(u)*Math.cos(i))/R,lat=Math.asin(Math.sin(u)*Math.sin(i))/R,dist=Math.hypot(xv,yv);
+const D=(M+w+N-Ms-ws)*R,F=(M+w)*R,S=Ms*R,s=Math.sin,c=Math.cos;
+lon+=-1.274*s(Mm-2*D)+.658*s(2*D)-.186*s(S)-.059*s(2*Mm-2*D)-.057*s(Mm-2*D+S)+.053*s(Mm+2*D)+.046*s(2*D-S)+.041*s(Mm-S)-.035*s(D)-.031*s(Mm+S);
+lat+=-.173*s(F-2*D)-.055*s(Mm-F-2*D)-.046*s(Mm+F-2*D)+.033*s(F+2*D);
+dist+=-.58*c(Mm-2*D)-.46*c(2*D);return{lon:nrm(lon),lat,dist}}
+// ekliptika (x,y,z) -> adegan (x,z,-y); Y adegan = kutub utara ekliptika
+const sph=(lon,lat,r)=>{lon*=R;lat*=R;const c=Math.cos(lat);return new THREE.Vector3(r*c*Math.cos(lon),r*Math.sin(lat),-r*c*Math.sin(lon))};
+const eq=(x,y,z,e)=>{const c=Math.cos(e),s=Math.sin(e);return new THREE.Vector3(x,-y*s+z*c,-(y*c+z*s))};
+
+/* ---------- tekstur ---------- */
+function earthTex(){const W=1024,H=512,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1b4f78');g.addColorStop(.5,'#1d6a96');g.addColorStop(1,'#1b4f78');x.fillStyle=g;x.fillRect(0,0,W,H);
+const P=(lo,la)=>[(lo+180)/360*W,(90-la)/180*H];
+const land=(pts,col)=>{x.fillStyle=col;x.beginPath();pts.forEach((p,i)=>{const q=P(p[0],p[1]);i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1])});x.closePath();x.fill()};
+const G='#4d8a55',B='#8f8a5a';
+land([[-168,66],[-156,71],[-125,70],[-95,72],[-80,73],[-62,60],[-55,50],[-67,45],[-76,35],[-81,25],[-97,26],[-97,20],[-87,21],[-83,10],[-78,8],[-93,16],[-105,22],[-112,30],[-118,34],[-124,40],[-124,48],[-135,58],[-150,60],[-165,60]],G);
+land([[-78,8],[-62,11],[-50,0],[-35,-6],[-40,-22],[-48,-28],[-58,-38],[-65,-42],[-68,-52],[-72,-52],[-74,-40],[-71,-20],[-81,-6]],G);
+land([[-55,60],[-45,60],[-20,70],[-20,82],[-60,82],[-70,76]],'#e4eef2');
+land([[-10,36],[-9,43],[-2,44],[-5,48],[5,52],[10,57],[20,70],[40,68],[60,70],[80,73],[110,77],[140,72],[170,70],[180,66],[160,58],[155,50],[140,45],[130,35],[122,30],[120,22],[108,20],[106,10],[100,13],[103,1],[98,8],[93,20],[80,15],[77,8],[72,20],[67,25],[58,25],[59,22],[52,16],[44,12],[35,28],[35,35],[28,36],[26,40],[18,40],[12,44],[15,38],[8,44],[3,43],[-5,36]],G);
+land([[-17,15],[-17,21],[-10,30],[-6,36],[10,37],[32,31],[34,27],[43,12],[51,12],[40,-3],[40,-15],[35,-25],[32,-29],[20,-35],[15,-27],[12,-6],[9,4],[-8,4]],B);
+land([[114,-22],[122,-18],[130,-12],[137,-12],[142,-11],[146,-19],[153,-26],[150,-37],[140,-38],[131,-31],[115,-34]],B);
+land([[95,5],[98,4],[106,-3],[105,-6],[101,-3]],G);
+land([[105.2,-6.8],[108,-6.3],[111,-6.5],[114.4,-7.7],[110,-8.2],[106,-7.3]],G);
+land([[109,1],[117,7],[119,1],[116,-4],[110,-3]],G);
+land([[131,-1],[141,-3],[150,-10],[141,-9],[134,-4]],G);
+x.fillStyle='#eef4f7';x.fillRect(0,P(0,-70)[1],W,H);x.fillRect(0,0,W,P(0,80)[1]*0+14);
+x.strokeStyle='rgba(255,255,255,.14)';x.lineWidth=1;
+for(let lo=-180;lo<=180;lo+=30){const a=P(lo,0)[0];x.beginPath();x.moveTo(a,0);x.lineTo(a,H);x.stroke()}
+for(let la=-60;la<=60;la+=30){const b=P(0,la)[1];x.beginPath();x.moveTo(0,b);x.lineTo(W,b);x.stroke()}
+return new THREE.CanvasTexture(c)}
+function moonTex(){const c=document.createElement('canvas');c.width=256;c.height=128;const x=c.getContext('2d');x.fillStyle='#b9b9b4';x.fillRect(0,0,256,128);
+for(let i=0;i<140;i++){x.fillStyle='rgba(60,60,60,'+(.08+Math.random()*.14)+')';x.beginPath();x.arc(Math.random()*256,Math.random()*128,2+Math.random()*10,0,7);x.fill()}return new THREE.CanvasTexture(c)}
+function glowTex(){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(255,200,90,.95)');g.addColorStop(.25,'rgba(255,170,50,.4)');g.addColorStop(1,'rgba(255,150,40,0)');x.fillStyle=g;x.fillRect(0,0,128,128);return new THREE.CanvasTexture(c)}
+function label(txt,col){const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');x.font='600 30px "Segoe UI",sans-serif';x.textAlign='center';x.textBaseline='middle';x.shadowColor='#000';x.shadowBlur=6;x.fillStyle=col;x.fillText(txt,128,32);
+const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true,sizeAttenuation:false}));s.scale.set(.2,.05,1);s.renderOrder=9;return s}
+
+/* ---------- adegan ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+const cv=renderer.domElement,scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,2000);
+scene.add(new THREE.AmbientLight(0x8899bb,.28));
+const light=new THREE.PointLight(0xffffff,1.7,0,0);scene.add(light);
+{const p=[];for(let i=0;i<1500;i++){const v=new THREE.Vector3().randomDirection?new THREE.Vector3().randomDirection():new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize();p.push(v.x*600,v.y*600,v.z*600)}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0xaab6d6,size:1.4,sizeAttenuation:false})))}
+const grid=new THREE.GridHelper(2,20,0x2f4a7a,0x1c2b4a);grid.material.transparent=true;grid.material.opacity=.55;scene.add(grid);
+
+const earthG=new THREE.Group();scene.add(earthG);
+const earth=new THREE.Mesh(new THREE.SphereGeometry(1,64,48),new THREE.MeshStandardMaterial({map:earthTex(),roughness:.9}));earth.scale.setScalar(ER);earthG.add(earth);
+const lineOf=(pts,col)=>{const l=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:col}));l.frustumCulled=false;return l};
+earth.add(lineOf([new THREE.Vector3(0,-1.7,0),new THREE.Vector3(0,1.7,0)],0x7fd0ff));
+{const p=[];for(let i=0;i<=96;i++)p.push(new THREE.Vector3(1.3*Math.cos(i/96*6.2832),0,1.3*Math.sin(i/96*6.2832)));earth.add(lineOf(p,0x3bb7c4))}
+earthG.add(lineOf([new THREE.Vector3(0,-3.6,0),new THREE.Vector3(0,3.6,0)],0x55618a));
+const hv=new THREE.Vector3(Math.cos(HOME.lat*R)*Math.cos(HOME.lon*R),Math.sin(HOME.lat*R),-Math.cos(HOME.lat*R)*Math.sin(HOME.lon*R));
+const pin=new THREE.Mesh(new THREE.SphereGeometry(.04,16,12),new THREE.MeshBasicMaterial({color:0xff4d6d}));pin.position.copy(hv).multiplyScalar(1.01);earth.add(pin);
+earth.add(lineOf([hv.clone(),hv.clone().multiplyScalar(1.6)],0xff4d6d));
+const hl=label('Rumah saya','#ff4d6d');hl.position.copy(hv).multiplyScalar(1.85);earth.add(hl);
+const el=label('Bumi','#3bb7c4');el.position.set(0,-2.4,0);earthG.add(el);
+
+const moon=new THREE.Mesh(new THREE.SphereGeometry(.45,32,24),new THREE.MeshStandardMaterial({map:moonTex(),roughness:1}));scene.add(moon);
+const ml=label('Bulan','#d9d4b0');ml.position.set(0,1.4,0);moon.add(ml);
+const sunM=new THREE.Mesh(new THREE.SphereGeometry(1,32,24),new THREE.MeshBasicMaterial({color:0xffb43a}));scene.add(sunM);
+const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex(),blending:THREE.AdditiveBlending,depthWrite:false}));gl.scale.set(7,7,1);sunM.add(gl);
+const sl=label('Matahari','#ffb43a');sl.position.set(0,2.2,0);sunM.add(sl);
+const mkLine=(n,col)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array((n+1)*3),3));const l=new THREE.Line(g,new THREE.LineBasicMaterial({color:col}));l.frustumCulled=false;return l};
+const moonLine=mkLine(328,0xe8c25a);earthG.add(moonLine);
+const earthLine=mkLine(366,0x3bd68a);scene.add(earthLine);
+
+/* ---------- hitung & tata letak ---------- */
+function layout(t,force){
+const jd=jdOf(t),s=sunLon(jd),m=moonEcl(jd),T=(jd-2451545)/36525,eps=(23.439291-.0130042*T)*R,G=nrm(280.46061837+360.98564736629*(jd-2451545))*R;
+const sd=sph(s.lon,0,1),md=sph(m.lon,m.lat,1),A=mode==='A',mS=(A?8:4)/60.27;
+const ep=A?new THREE.Vector3():sph(s.lon+180,0,s.rAU*40),sp=A?sd.clone().multiplyScalar(16):new THREE.Vector3();
+earthG.position.copy(ep);sunM.position.copy(sp);sunM.scale.setScalar(A?1.8:4);light.position.copy(sp);
+grid.scale.setScalar(A?20:50);moon.scale.setScalar(A?1:.9);
+moon.position.copy(ep).addScaledVector(md,m.dist*mS);moon.lookAt(ep);
+earth.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(eq(Math.cos(G),Math.sin(G),0,eps),eq(0,0,1,eps),eq(Math.sin(G),-Math.cos(G),0,eps)));
+const hr=Math.floor(t/36e5);
+if(force||hr!==lastHr){lastHr=hr;
+const mp=moonLine.geometry.attributes.position;for(let k=0;k<=328;k++){const q=moonEcl(jd+k*27.32/328),v=sph(q.lon,q.lat,q.dist*mS);mp.setXYZ(k,v.x,v.y,v.z)}mp.needsUpdate=true;
+const ea=earthLine.geometry.attributes.position;for(let k=0;k<=366;k++){const q=sunLon(jd+k),v=sph(q.lon+180,0,q.rAU*40);ea.setXYZ(k,v.x,v.y,v.z)}ea.needsUpdate=true;earthLine.visible=!A}
+return{jd,s,m,sd,md,eps,G}}
+const up=()=>hv.clone().applyQuaternion(earth.quaternion).normalize();
+function altaz(d){const u=up(),p=new THREE.Vector3(0,1,0).applyQuaternion(earth.quaternion),n=p.addScaledVector(u,-p.dot(u)).normalize(),e=new THREE.Vector3().crossVectors(n,u);
+return{alt:Math.asin(Math.max(-1,Math.min(1,d.dot(u))))/R,az:nrm(Math.atan2(d.dot(e),d.dot(n))/R)}}
+const dir8=a=>['utara','timur laut','timur','tenggara','selatan','barat daya','barat','barat laut'][Math.round(a/45)%8];
+const row=(a,b)=>`<dt>${a}</dt><dd>${b}</dd>`;
+function info(t,o){
+const sa=altaz(o.sd),ma=altaz(o.md),cosE=o.sd.dot(o.md),illum=(1-cosE)/2*100,age=nrm(o.m.lon-o.s.lon)/360*29.53;
+const hs=(x,a)=>`${f(x.alt,1)}° (${x.alt>0?'di atas':'di bawah'} ufuk), ${f(x.az,0)}° ${dir8(x.az)}`;
+$('clock').innerHTML=new Date(t).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'full',timeStyle:'medium'})+' WIB<br>'+(offset?`Simulasi, selisih ${f(offset/36e5,0)} jam dari sekarang`:'Waktu sebenarnya');
+$('info').innerHTML=
+`<h2 style="--c:var(--earth)">Bumi</h2><dl>${row('Kemiringan sumbu',f(o.eps/R,2)+'°')}${row('Kemiringan orbit',f(0,2)+'° (ekliptika)')}${row('Bujur heliosentris',f(nrm(o.s.lon+180),2)+'°')}${row('Jarak ke Matahari',f(o.s.rAU*149.5979,2)+' juta km')}${row('Sudut rotasi (GMST)',f(o.G/R,1)+'°')}</dl>`+
+`<h2 style="--c:var(--moon)">Bulan</h2><dl>${row('Kemiringan orbit',f(5.145,3)+'°')}${row('Lintang ekliptika kini',f(o.m.lat,2)+'°')}${row('Bujur ekliptika',f(o.m.lon,2)+'°')}${row('Jarak ke Bumi',f(o.m.dist*6371,0)+' km')}${row('Fase',f(illum,0)+'% terang, umur '+f(age,1)+' hari')}</dl>`+
+`<h2 style="--c:var(--sun)">Matahari</h2><dl>${row('Bujur ekliptika',f(o.s.lon,2)+'°')}${row('Terlihat dari rumah',hs(sa))}</dl>`+
+`<h2 style="--c:var(--home)">Rumah saya</h2><dl>${row('Koordinat',f(HOME.lat,6)+', '+f(HOME.lon,6))}${row('Bulan terlihat',hs(ma))}</dl>`+
+`<p class="note">Kemiringan orbit Bumi terhadap ekliptika 0° karena ekliptika adalah bidang orbit Bumi itu sendiri (terhadap bidang invarian tata surya sekitar 1,57°). Orbit Bumi berbentuk elips dengan eksentrisitas 0,0167. Posisi Bulan ±0,3°.</p>`}
+
+/* ---------- kamera ---------- */
+let th=0,ph=1,rad=28;
+const applyCam=()=>{cam.position.set(rad*Math.sin(ph)*Math.sin(th),rad*Math.cos(ph),rad*Math.sin(ph)*Math.cos(th));cam.lookAt(0,0,0)};
+function setCam(v){rad=v.length();ph=Math.acos(v.y/rad);th=Math.atan2(v.x,v.z);applyCam()}
+function toHome(){mode='A';$('mA').classList.add('on');$('mB').classList.remove('on');layout(Date.now()+offset,true);setCam(up().multiplyScalar(28))}
+function setMode(m){mode=m;$('mA').classList.toggle('on',m==='A');$('mB').classList.toggle('on',m==='B');layout(Date.now()+offset,true);if(m==='A')setCam(up().multiplyScalar(28));else setCam(new THREE.Vector3(0,60,90))}
+$('mA').onclick=()=>setMode('A');$('mB').onclick=()=>setMode('B');$('home').onclick=toHome;
+document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{const h=+b.dataset.h;offset=h?offset+h*36e5:0;layout(Date.now()+offset,true)});
+const pts=new Map();
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e)});
+cv.addEventListener('pointermove',e=>{const p=pts.get(e.pointerId);if(!p)return;
+if(pts.size===1){th-=(e.clientX-p.clientX)*.006;ph=Math.min(3.09,Math.max(.05,ph-(e.clientY-p.clientY)*.006))}
+else if(pts.size===2){const o=[...pts.values()].find(q=>q.pointerId!==e.pointerId);rad=clamp(rad*Math.hypot(p.clientX-o.clientX,p.clientY-o.clientY)/Math.hypot(e.clientX-o.clientX,e.clientY-o.clientY))}
+pts.set(e.pointerId,e);applyCam()});
+['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,e=>pts.delete(e.pointerId)));
+cv.addEventListener('wheel',e=>{e.preventDefault();rad=clamp(rad*Math.exp(e.deltaY*.001));applyCam()},{passive:false});
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+
+/* ---------- mulai ---------- */
+layout(Date.now(),true);setCam(up().multiplyScalar(28));
+let lastInfo=0;
+renderer.setAnimationLoop(()=>{const t=Date.now()+offset,o=layout(t);if(performance.now()-lastInfo>500){lastInfo=performance.now();info(t,o)}renderer.render(scene,cam)});
+})();
+</script></body></html>
